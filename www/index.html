@@ -1,11 +1,512 @@
 <!DOCTYPE html>
-<html>
+<html lang="ms">
 <head>
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
-    <meta http-equiv="Refresh" content="0; url='https://example.com/'" />
-    <script>window.location.replace("https://example.com/");</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera Gate v3</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:#0d1117; color:#c9d1d9;
+         display:flex; flex-direction:column; align-items:center; padding:14px; gap:12px;
+         min-height:100vh; }
+  h1 { font-size:17px; margin:0; letter-spacing:1px; }
+  .panel { width:100%; max-width:720px; background:#161b22; border:1px solid #30363d;
+           border-radius:10px; padding:14px; display:flex; flex-direction:column; gap:10px; }
+  .panel h2 { font-size:14px; margin:0; color:#8b949e; font-weight:600; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  input, textarea { padding:10px 12px; font-size:15px; border-radius:6px; border:1px solid #30363d;
+                    background:#0d1117; color:#c9d1d9; flex:1; min-width:120px; }
+  textarea { font-family:monospace; font-size:11px; min-height:70px; resize:vertical; }
+  button { padding:9px 16px; border:0; border-radius:6px; background:#1f6feb; color:#fff;
+           font-size:13px; cursor:pointer; }
+  button.green { background:#238636; }
+  button.red { background:#da3633; }
+  button.gray { background:#30363d; }
+  button:disabled { background:#21262d; color:#6e7681; cursor:default; }
+  video, img.frame { width:100%; max-width:660px; border-radius:8px; background:#000; display:none; }
+  .status { padding:7px 11px; border-radius:6px; background:#0d1117; font-size:12px;
+            border:1px solid #30363d; }
+  .status.live { background:#1f6feb; color:#fff; border-color:#1f6feb; }
+  .status.err  { background:#5a1e1e; color:#ffa198; border-color:#5a1e1e; }
+  .status.ok   { background:#1f4a2a; color:#a7f3d0; border-color:#1f4a2a; }
+  .hide { display:none !important; }
+  .badge { font-size:10px; padding:3px 8px; border-radius:10px; background:#30363d;
+           color:#8b949e; text-transform:uppercase; letter-spacing:1px; }
+  .paircode { font-size:32px; letter-spacing:10px; font-family:monospace; color:#58a6ff;
+              background:#0d1117; border:1px dashed #30363d; border-radius:8px;
+              padding:14px; text-align:center; user-select:all; }
+  .signal-item { background:#0d1117; border:1px solid #30363d; border-radius:6px;
+                 padding:8px; display:flex; flex-direction:column; gap:6px; }
+  .signal-label { font-size:11px; color:#8b949e; }
+  .copy-btn { align-self:flex-start; padding:5px 10px; font-size:11px; }
+  .cam-toggle { display:flex; gap:6px; }
+  .cam-toggle button { flex:1; }
+  .cam-toggle button.active { background:#238636; }
+</style>
 </head>
-<body style="margin:0;padding:0;background-color:#ffffff;display:flex;justify-content:center;align-items:center;height:100vh;font-family:sans-serif;">
-    Redirecting...
+<body>
+  <h1>CAMERA GATE v3</h1>
+
+  <!-- ===== MODE SELECT ===== -->
+  <div id="modePanel" class="panel">
+    <h2>Pilih peranan peranti ini</h2>
+    <div class="row">
+      <button class="green" id="pickA">Saya Fon A (Jana Kod + Kawal)</button>
+      <button id="pickB">Saya Fon B (Pair + Stream Kamera)</button>
+    </div>
+    <div class="status">
+      <b>Fon A</b>: jana kod pairing, copy kod, kawal kamera sendiri, dan selepas pairing dapat akses kamera Fon B.<br>
+      <b>Fon B</b>: masukkan kod dari Fon A, tekan Pair. Selepas pairing, kamera Fon B stream ke Fon A.
+    </div>
+  </div>
+
+  <!-- ===== FON A PANEL ===== -->
+  <div id="panelA" class="panel hide">
+    <div class="row"><h2>Fon A — Pengawal</h2><span class="badge">Fon A</span></div>
+
+    <!-- 1. Jana kod pairing -->
+    <h2>1. Jana Kod Pairing</h2>
+    <div class="paircode" id="pairCodeA">------</div>
+    <div class="row">
+      <button class="green" id="genCodeBtn">Jana Kod Baru</button>
+      <button id="copyCodeBtn" disabled>Copy Kod</button>
+      <button class="red" id="revokeCodeBtn" disabled>Batalkan</button>
+    </div>
+    <div class="status" id="codeStatus">belum ada kod</div>
+
+    <!-- 2. Kamera sendiri -->
+    <h2>2. Kamera Sendiri</h2>
+    <div class="cam-toggle">
+      <button id="selfFrontBtn">Depan</button>
+      <button id="selfBackBtn">Belakang</button>
+    </div>
+    <div class="row">
+      <button class="green" id="selfStartBtn">Hidupkan</button>
+      <button class="red" id="selfStopBtn" disabled>Matikan</button>
+    </div>
+    <div class="status" id="selfStatus">kamera sendiri belum dihidupkan</div>
+    <video id="selfPreview" playsinline muted></video>
+
+    <!-- 3. Kamera Fon B -->
+    <h2>3. Kamera Fon B (selepas pairing)</h2>
+    <div class="cam-toggle">
+      <button id="remoteFrontBtn">Depan</button>
+      <button id="remoteBackBtn">Belakang</button>
+    </div>
+    <div class="row">
+      <button class="red" id="remoteStopBtn" disabled>Stop Kamera Fon B</button>
+    </div>
+    <div class="status" id="remoteStatus">belum pairing</div>
+    <video id="remotePreview" playsinline muted autoplay></video>
+
+    <!-- 4. Manual signaling -->
+    <h2>4. Signaling Manual (peranti berbeza)</h2>
+    <div id="signalBoxA" style="max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;"></div>
+  </div>
+
+  <!-- ===== FON B PANEL ===== -->
+  <div id="panelB" class="panel hide">
+    <div class="row"><h2>Fon B — Sasaran</h2><span class="badge">Fon B</span></div>
+
+    <!-- 1. Masukkan kod pairing -->
+    <h2>1. Masukkan Kod Pairing</h2>
+    <div class="row">
+      <input id="pairInputB" type="text" placeholder="KOD DARI FON A"
+             maxlength="10" autocomplete="off"
+             style="letter-spacing:6px;text-align:center;text-transform:uppercase;">
+      <button id="pairBtnB">Pair</button>
+    </div>
+    <div class="status" id="pairStatusB">masukkan kod dari Fon A</div>
+
+    <!-- 2. Kamera Fon B -->
+    <h2>2. Kamera Fon B</h2>
+    <div class="cam-toggle">
+      <button id="bFrontBtn">Depan</button>
+      <button id="bBackBtn">Belakang</button>
+    </div>
+    <div class="row">
+      <button class="green" id="bStartBtn" disabled>Hidupkan Kamera</button>
+      <button class="red" id="bStopBtn" disabled>Matikan Kamera</button>
+    </div>
+    <div class="status" id="bStatus">kamera belum dihidupkan</div>
+    <video id="bPreview" playsinline muted></video>
+
+    <!-- 3. Manual signaling -->
+    <h2>3. Signaling Manual (peranti berbeza)</h2>
+    <div id="signalBoxB" style="max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;"></div>
+  </div>
+
+<script>
+/* =====================================================================
+   CAMERA GATE v3
+   Aliran:
+   1. Fon A tekan "Jana Kod Baru" -> kod 6 aksara.
+   2. Fon A copy kod -> bawa ke Fon B.
+   3. Fon B masukkan kod -> tekan Pair.
+   4. Kod padan -> Fon A dapat akses kamera Fon B.
+   5. Fon A boleh tukar depan/belakang, stop kamera Fon B.
+   6. Fon A juga kawal kamera sendiri (depan/belakang, start/stop).
+   ===================================================================== */
+
+const CHANNEL = "camera-gate-v3";
+const PAIR_CODE_LEN = 6;
+const RTC_CONFIG = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+
+const $ = (id) => document.getElementById(id);
+let role = null;
+let bc = null;
+
+/* ---------- BroadcastChannel ---------- */
+function initBC() {
+  if (bc) return;
+  bc = new BroadcastChannel(CHANNEL);
+  bc.onmessage = (ev) => handleBC(ev.data);
+}
+function bcSend(obj) { if (bc) bc.postMessage(obj); }
+
+/* =====================================================================
+   FON A — JANA KOD
+   ===================================================================== */
+let activeCode = null;
+
+function generateCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let c = "";
+  for (let i = 0; i < PAIR_CODE_LEN; i++) {
+    c += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return c;
+}
+
+function janaKod() {
+  activeCode = generateCode();
+  $("pairCodeA").textContent = activeCode;
+  $("codeStatus").textContent = "kod aktif — copy dan masukkan di Fon B";
+  $("codeStatus").className = "status ok";
+  $("copyCodeBtn").disabled = false;
+  $("revokeCodeBtn").disabled = false;
+  $("remoteStopBtn").disabled = true;
+  bcSend({ type: "code_available", code: activeCode });
+}
+
+function copyKod() {
+  if (!activeCode) return;
+  navigator.clipboard.writeText(activeCode).then(() => {
+    $("codeStatus").textContent = "kod dicopy: " + activeCode;
+    $("codeStatus").className = "status ok";
+  });
+}
+
+function batalkanKod() {
+  activeCode = null;
+  $("pairCodeA").textContent = "------";
+  $("codeStatus").textContent = "kod dibatalkan";
+  $("codeStatus").className = "status";
+  $("copyCodeBtn").disabled = true;
+  $("revokeCodeBtn").disabled = true;
+  stopRemote();
+  bcSend({ type: "code_revoked" });
+}
+
+/* =====================================================================
+   FON A — KAMERA SENDIRI
+   ===================================================================== */
+let selfStream = null;
+let selfFacing = "environment";
+
+async function startSelfCamera() {
+  try {
+    if (selfStream) selfStream.getTracks().forEach(t => t.stop());
+    selfStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: selfFacing, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    $("selfPreview").srcObject = selfStream;
+    $("selfPreview").style.display = "block";
+    await $("selfPreview").play();
+    $("selfStatus").textContent = `kamera sendiri aktif (${selfFacing === "user" ? "depan" : "belakang"})`;
+    $("selfStatus").className = "status live";
+    $("selfStartBtn").disabled = true;
+    $("selfStopBtn").disabled = false;
+    $("selfFrontBtn").classList.toggle("active", selfFacing === "user");
+    $("selfBackBtn").classList.toggle("active", selfFacing === "environment");
+  } catch (e) {
+    $("selfStatus").textContent = "gagal: " + e.message;
+    $("selfStatus").className = "status err";
+  }
+}
+
+function stopSelfCamera() {
+  if (selfStream) {
+    selfStream.getTracks().forEach(t => t.stop());
+    selfStream = null;
+  }
+  $("selfPreview").srcObject = null;
+  $("selfPreview").style.display = "none";
+  $("selfStatus").textContent = "kamera sendiri dimatikan";
+  $("selfStatus").className = "status";
+  $("selfStartBtn").disabled = false;
+  $("selfStopBtn").disabled = true;
+  $("selfFrontBtn").classList.remove("active");
+  $("selfBackBtn").classList.remove("active");
+}
+
+/* =====================================================================
+   FON B — PAIR + KAMERA
+   ===================================================================== */
+let bStream = null;
+let bFacing = "environment";
+let bPC = null;
+let paired = false;
+
+async function tryPairB() {
+  const code = $("pairInputB").value.trim().toUpperCase();
+  if (code.length !== PAIR_CODE_LEN) {
+    $("pairStatusB").textContent = "kod mesti 6 aksara";
+    $("pairStatusB").className = "status err";
+    return;
+  }
+  // Hantar permintaan pairing ke Fon A melalui BC
+  bcSend({ type: "pair_request", code });
+  $("pairStatusB").textContent = "menghantar kod...";
+  $("pairStatusB").className = "status";
+
+  // Timeout 3s — jika tiada balasan
+  setTimeout(() => {
+    if (!paired && $("pairStatusB").textContent === "menghantar kod...") {
+      $("pairStatusB").textContent = "tiada balasan — pastikan Fon A aktif pada rangkaian sama";
+      $("pairStatusB").className = "status err";
+    }
+  }, 3000);
+}
+
+async function startBCamera() {
+  try {
+    if (bStream) bStream.getTracks().forEach(t => t.stop());
+    bStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: bFacing, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    $("bPreview").srcObject = bStream;
+    $("bPreview").style.display = "block";
+    await $("bPreview").play();
+    $("bStatus").textContent = `kamera Fon B aktif (${bFacing === "user" ? "depan" : "belakang"})`;
+    $("bStatus").className = "status live";
+    $("bStartBtn").disabled = true;
+    $("bStopBtn").disabled = false;
+    $("bFrontBtn").classList.toggle("active", bFacing === "user");
+    $("bBackBtn").classList.toggle("active", bFacing === "environment");
+
+    setupBPeer();
+  } catch (e) {
+    $("bStatus").textContent = "gagal: " + e.message;
+    $("bStatus").className = "status err";
+  }
+}
+
+function stopBCamera() {
+  if (bStream) {
+    bStream.getTracks().forEach(t => t.stop());
+    bStream = null;
+  }
+  if (bPC) { bPC.close(); bPC = null; }
+  $("bPreview").srcObject = null;
+  $("bPreview").style.display = "none";
+  $("bStatus").textContent = "kamera Fon B dimatikan";
+  $("bStatus").className = "status";
+  $("bStartBtn").disabled = !paired;
+  $("bStopBtn").disabled = true;
+  $("bFrontBtn").classList.remove("active");
+  $("bBackBtn").classList.remove("active");
+}
+
+function setupBPeer() {
+  if (bPC) { bPC.close(); bPC = null; }
+  bPC = new RTCPeerConnection(RTC_CONFIG);
+  if (bStream) {
+    bStream.getTracks().forEach(t => bPC.addTrack(t, bStream));
+  }
+  bPC.onicecandidate = (ev) => {
+    if (ev.candidate) {
+      appendSignal("signalBoxB", "ICE", JSON.stringify(ev.candidate));
+    }
+  };
+  bPC.onconnectionstatechange = () => {
+    if (bPC) $("bStatus").textContent = "WebRTC: " + bPC.connectionState;
+  };
+}
+
+/* =====================================================================
+   FON A — TERIMA BALASAN PAIRING + REMOTE STREAM
+   ===================================================================== */
+let aPC = null;
+let remoteActive = false;
+
+function onPairOk() {
+  $("remoteStatus").textContent = "pairing berjaya — stream bermula";
+  $("remoteStatus").className = "status ok";
+  $("remoteStopBtn").disabled = false;
+  remoteActive = true;
+  setupAPeer();
+  // Beritahu Fon B untuk hidupkan kamera
+  bcSend({ type: "pair_ok_start_camera" });
+}
+
+function onPairFail() {
+  $("remoteStatus").textContent = "pairing gagal — kod salah";
+  $("remoteStatus").className = "status err";
+  remoteActive = false;
+  $("remoteStopBtn").disabled = true;
+}
+
+function setupAPeer() {
+  if (aPC) { aPC.close(); aPC = null; }
+  aPC = new RTCPeerConnection(RTC_CONFIG);
+  aPC.ontrack = (ev) => {
+    if (ev.streams[0]) {
+      $("remotePreview").srcObject = ev.streams[0];
+      $("remotePreview").style.display = "block";
+      $("remoteStatus").textContent = "stream Fon B diterima";
+      $("remoteStatus").className = "status live";
+    }
+  };
+  aPC.onicecandidate = (ev) => {
+    if (ev.candidate) {
+      appendSignal("signalBoxA", "ICE", JSON.stringify(ev.candidate));
+    }
+  };
+  aPC.onconnectionstatechange = () => {
+    if (aPC) $("remoteStatus").textContent = "WebRTC: " + aPC.connectionState;
+  };
+
+  // Buat offer untuk Fon B
+  (async () => {
+    const offer = await aPC.createOffer({ offerToReceiveVideo: true });
+    await aPC.setLocalDescription(offer);
+    appendSignal("signalBoxA", "OFFER (copy ke Fon B)", JSON.stringify({
+      type: "offer", sdp: offer.sdp
+    }));
+  })();
+}
+
+function stopRemote() {
+  remoteActive = false;
+  if (aPC) { aPC.close(); aPC = null; }
+  $("remotePreview").srcObject = null;
+  $("remotePreview").style.display = "none";
+  $("remoteStatus").textContent = "stream dihentikan";
+  $("remoteStatus").className = "status";
+  $("remoteStopBtn").disabled = true;
+  bcSend({ type: "remote_stop" });
+}
+
+/* =====================================================================
+   SIGNALING BOX
+   ===================================================================== */
+function appendSignal(boxId, label, text) {
+  const box = $(boxId);
+  if (!box) return;
+  const item = document.createElement("div");
+  item.className = "signal-item";
+  const lbl = document.createElement("div");
+  lbl.className = "signal-label";
+  lbl.textContent = label;
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.readOnly = true;
+  const btn = document.createElement("button");
+  btn.className = "copy-btn";
+  btn.textContent = "Copy";
+  btn.onclick = () => navigator.clipboard.writeText(text);
+  item.appendChild(lbl);
+  item.appendChild(ta);
+  item.appendChild(btn);
+  box.appendChild(item);
+  box.scrollTop = box.scrollHeight;
+}
+
+/* =====================================================================
+   BROADCAST CHANNEL HANDLER
+   ===================================================================== */
+function handleBC(data) {
+  if (role === "A") {
+    if (data.type === "pair_request") {
+      // Fon B hantar kod untuk pair
+      if (activeCode && data.code === activeCode) {
+        bcSend({ type: "pair_ok", code: data.code });
+        onPairOk();
+      } else {
+        bcSend({ type: "pair_fail" });
+        onPairFail();
+      }
+    } else if (data.type === "pair_fail_ack") {
+      onPairFail();
+    } else if (data.type === "remote_stop_ack") {
+      // Fon B dah stop kamera
+    }
+  } else if (role === "B") {
+    if (data.type === "pair_ok_start_camera") {
+      paired = true;
+      $("pairStatusB").textContent = "pairing berjaya — menghidupkan kamera";
+      $("pairStatusB").className = "status ok";
+      $("bStartBtn").disabled = false;
+      // Auto-hidupkan kamera
+      startBCamera();
+    } else if (data.type === "pair_fail") {
+      $("pairStatusB").textContent = "kod salah — cuba lagi";
+      $("pairStatusB").className = "status err";
+    } else if (data.type === "remote_stop") {
+      stopBCamera();
+      $("pairStatusB").textContent = "kamera dihentikan oleh Fon A";
+      $("pairStatusB").className = "status";
+      paired = false;
+    } else if (data.type === "remote_facing") {
+      bFacing = data.facing;
+      if (bStream) startBCamera();
+    }
+  }
+}
+
+/* =====================================================================
+   MODE SELECTION + BINDINGS
+   ===================================================================== */
+$("pickA").onclick = () => {
+  role = "A";
+  $("modePanel").classList.add("hide");
+  $("panelA").classList.remove("hide");
+  initBC();
+  bcSend({ type: "role_a" });
+};
+
+$("pickB").onclick = () => {
+  role = "B";
+  $("modePanel").classList.add("hide");
+  $("panelB").classList.remove("hide");
+  initBC();
+  bcSend({ type: "role_b" });
+};
+
+/* Fon A bindings */
+$("genCodeBtn").onclick = janaKod;
+$("copyCodeBtn").onclick = copyKod;
+$("revokeCodeBtn").onclick = batalkanKod;
+
+$("selfFrontBtn").onclick = () => { selfFacing = "user"; startSelfCamera(); };
+$("selfBackBtn").onclick = () => { selfFacing = "environment"; startSelfCamera(); };
+$("selfStartBtn").onclick = startSelfCamera;
+$("selfStopBtn").onclick = stopSelfCamera;
+
+$("remoteFrontBtn").onclick = () => bcSend({ type: "remote_facing", facing: "user" });
+$("remoteBackBtn").onclick = () => bcSend({ type: "remote_facing", facing: "environment" });
+$("remoteStopBtn").onclick = stopRemote;
+
+/* Fon B bindings */
+$("pairBtnB").onclick = tryPairB;
+$("pairInputB").addEventListener("keydown", (e) => { if (e.key === "Enter") tryPairB(); });
+$("bFrontBtn").onclick = () => { bFacing = "user"; if (bStream) startBCamera(); };
+$("bBackBtn").onclick = () => { bFacing = "environment"; if (bStream) startBCamera(); };
+$("bStartBtn").onclick = startBCamera;
+$("bStopBtn").onclick = stopBCamera;
+</script>
 </body>
 </html>

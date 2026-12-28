@@ -1,6 +1,9 @@
 {
-  "appName": "Web App",
-  "packageName": "com.example.webapp",
-  "orientation": "auto",
-  "permissions": ["internet", "network_state"]
+  "appName": "Test",
+  "packageName": "com.web2apk.testesfl",
+  "orientation": "portrait",
+  "permissions": [
+    "camera",
+    "wake_lock"
+  ]
 }
